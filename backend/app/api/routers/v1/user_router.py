@@ -4,13 +4,14 @@ from app.db.database import get_db
 from app.db.repositories.user_repository import UserRepository
 from app.db.models.user import User
 from pydantic import BaseModel, EmailStr
+from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
 # Pydantic schema for user response
 class UserRead(BaseModel):
     id: UUID
-    clerk_id: str
+    google_id: Optional[str] = None
     email: EmailStr
     name: Optional[str] = None
     avatar_url: Optional[str] = None
@@ -20,12 +21,12 @@ class UserRead(BaseModel):
     working_hours_start: Optional[str] = None
     working_hours_end: Optional[str] = None
     mcp_tokens: Optional[dict] = None
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
     is_active: Optional[bool] = None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 class UserUpdate(BaseModel):
     email: EmailStr | None = None
     first_name: str | None = None
@@ -35,7 +36,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     first_name: str | None = None
     last_name: str | None = None
-    clerk_id: str
+    google_id: str
 
 router = APIRouter()
 
@@ -69,7 +70,7 @@ async def update_user(user_id: UUID, user: UserUpdate, db: AsyncSession = Depend
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    updated_user = await user_repo.update(db, db_user.clerk_id, **user.model_dump(exclude_unset=True))
+    updated_user = await user_repo.update(db, db_user.id, **user.model_dump(exclude_unset=True))
     if updated_user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return updated_user

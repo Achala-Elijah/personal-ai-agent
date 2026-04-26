@@ -12,14 +12,15 @@ from app.core.config import settings
 from app.db.repositories.plan_repository import PlanRepository
 from app.db.repositories.user_repository import UserRepository
 from app.db.repositories.audit_repository import AuditRepository
-from app.services.mcp_registry import mcp_registry
+from app.mcp_alt.registry import mcp_alt_registry
 
 def should_continue(state: AgentState) -> Literal["task_planner", "action", "response", END]:
     """
     Deterministic router for the agent workflow.
     Priority order matters.
     """
-
+    print("_________\n\n\nAgent State from should continue", state)
+    
     # --- 0. Hard stop (safety) ---
     if state["iteration"] >= state["max_iterations"]:
         return "response"
@@ -61,8 +62,8 @@ def create_managerial_graph() -> StateGraph:
 
     # --- Nodes ---
     intent_node = create_intent_node(openrouter, user_repo, audit_repo)
-    planner_node = create_task_planner_node(plan_repo, openrouter, user_repo, audit_repo)
-    action_node = create_action_node(mcp_registry, openrouter, user_repo, audit_repo)
+    planner_node = create_task_planner_node(mcp_alt_registry, plan_repo, openrouter, user_repo, audit_repo)
+    action_node = create_action_node(mcp_alt_registry, openrouter, user_repo, audit_repo)
     response_node = create_response_node(openrouter, user_repo, audit_repo)
 
     # --- Graph ---
@@ -78,12 +79,14 @@ def create_managerial_graph() -> StateGraph:
     # --- Routers (IMPORTANT: separate logic) ---
 
     def route_from_intent(state: AgentState):
+        print("_________\n\n\nAgent State from route from intent", state)
         intent = state.get("validated_intent") or {}
-        if intent.get("requires_planning"):
+        if intent:
             return "planner"
         return "response"
 
     def route_from_planner(state: AgentState):
+        print("_________\n\n\nAgent State from route from planner", state)
         tasks = state.get("tasks", [])
         if not tasks:
             return "response"
@@ -94,12 +97,21 @@ def create_managerial_graph() -> StateGraph:
         return "action"
 
     def route_from_action(state: AgentState):
+        print("_________\n\n\nAgent State from route from action", state)
         if state.get("error"):
             return "response"
         
-        tasks = state.get("tasks", [])
-        if state.get("current_task_index", 0) < len(tasks):
-            state["current_task_index"] += 1
+        # All tasks from previous planner step are cleared in action_node
+        # If there are more tasks in the overall plan that are pending, go back to planner
+        plan_tasks = state.get("tasks", []) # This is already cleared in action_node though
+        
+        # We check the actual plan status from the state/DB
+        all_tasks_complete = all(
+            status in ["completed", "failed"]
+            for status in state.get("task_status", {}).values()
+        )
+        
+        if not all_tasks_complete:
             return "planner"
         return "response"
 
